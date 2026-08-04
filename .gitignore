@@ -1,0 +1,48 @@
+# --- Secrets & local env (never commit) ---
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets/
+.bearer_token_once.txt
+**/bearer_token*.txt
+
+# --- Runtime logs & payload dumps ---
+logs/
+*.log
+*.jsonl
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+.python-version
+
+# --- Tooling / IDE ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+*.swp
+*~
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+
+# --- Docker local overrides ---
+docker-compose.override.yml
