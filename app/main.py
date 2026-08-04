@@ -4,8 +4,9 @@ Mahadata / WhatsApp webhook receiver.
 Platform docs:
   https://kbx.mahadata.io/id/developer/portal-webhooks/
 
-Auth: Static Bearer Token (Authorization: Bearer <token>) on every delivery.
-Events (standard): message.inbound, message.status.sent|delivered|read|failed
+Auth (Meta-style handshake):
+  GET  /webhook?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...
+  POST /webhook  — event payload (no Bearer header)
 """
 
 from __future__ import annotations
@@ -15,10 +16,10 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Query, Request, Response, status
+from fastapi.responses import JSONResponse, PlainTextResponse
 
-from app.auth import verify_bearer_token
+from app.auth import verify_hub_subscription
 from app.config import Settings, get_settings
 from app.logging_setup import setup_logging
 from app.storage import append_raw_payload, ensure_log_dir
@@ -43,10 +44,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Mahadata WhatsApp Webhook",
     description=(
-        "Receives WhatsApp-related webhook events from the Mahadata platform "
-        "using Static Bearer authentication, stores payloads as-is, and writes app logs."
+        "Receives WhatsApp-related webhook events using Meta-style hub.verify_token "
+        "subscription handshake. Stores payloads as-is and writes app logs."
     ),
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
@@ -89,23 +90,44 @@ async def root() -> dict[str, str]:
     return {
         "service": "mahadata-whatsapp-webhook",
         "docs": "/docs",
-        "webhook": "POST /webhook",
+        "webhook_verify": "GET /webhook?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...",
+        "webhook_events": "POST /webhook",
         "health": "GET /health",
     }
+
+
+@app.get("/webhook")
+async def webhook_verify(
+    hub_mode: str | None = Query(None, alias="hub.mode"),
+    hub_verify_token: str | None = Query(None, alias="hub.verify_token"),
+    hub_challenge: str | None = Query(None, alias="hub.challenge"),
+) -> Response:
+    """
+    Meta / Mahadata webhook subscription handshake.
+
+    On success returns hub.challenge as plain text (HTTP 200).
+    """
+    settings: Settings = get_settings()
+    challenge = verify_hub_subscription(
+        mode=hub_mode,
+        token=hub_verify_token,
+        challenge=hub_challenge,
+        settings=settings,
+    )
+    return PlainTextResponse(content=challenge, status_code=status.HTTP_200_OK)
 
 
 @app.post("/webhook")
 async def webhook(request: Request) -> Response:
     """
-    Receive Mahadata webhook deliveries.
+    Receive webhook event deliveries.
 
-    - Requires Authorization: Bearer <BEARER_TOKEN>
+    - No Bearer auth (Meta-style)
     - Stores the request body as-is into the payload log file
     - Writes structured info into the application log
     - Returns 200 quickly so the platform marks delivery as success
     """
     settings: Settings = get_settings()
-    verify_bearer_token(request, settings)
 
     raw_body = await request.body()
     content_type = request.headers.get("content-type")
@@ -121,7 +143,6 @@ async def webhook(request: Request) -> Response:
     )
 
     if raw_body:
-        # Also mirror a truncated preview into app log for ops visibility
         preview = raw_body.decode("utf-8", errors="replace")
         if len(preview) > 2000:
             preview = preview[:2000] + "…(truncated)"
@@ -138,8 +159,6 @@ async def webhook(request: Request) -> Response:
             event_hint=event_hint,
         )
     except OSError as exc:
-        # Still acknowledge to avoid infinite retries if disk is full —
-        # but surface the failure clearly in app logs.
         logger.exception("Failed to persist webhook payload: %s", exc)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -152,7 +171,15 @@ async def webhook(request: Request) -> Response:
     )
 
 
-# Optional alias: some platforms allow arbitrary paths; /webhooks is common
+@app.get("/webhooks")
+async def webhooks_verify_alias(
+    hub_mode: str | None = Query(None, alias="hub.mode"),
+    hub_verify_token: str | None = Query(None, alias="hub.verify_token"),
+    hub_challenge: str | None = Query(None, alias="hub.challenge"),
+) -> Response:
+    return await webhook_verify(hub_mode, hub_verify_token, hub_challenge)
+
+
 @app.post("/webhooks")
 async def webhooks_alias(request: Request) -> Response:
     return await webhook(request)

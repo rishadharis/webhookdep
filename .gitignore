@@ -11,6 +11,8 @@ credentials*.json
 secrets/
 .bearer_token_once.txt
 **/bearer_token*.txt
+.verify_token_once.txt
+**/verify_token*.txt
 
 # --- Runtime logs & payload dumps ---
 logs/

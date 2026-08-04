@@ -14,9 +14,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    bearer_token: str = Field(
+    verify_token: str = Field(
         ...,
-        description="Static Bearer token expected in Authorization header",
+        description="Meta-style hub.verify_token for webhook subscription handshake",
         min_length=8,
     )
     host: str = "0.0.0.0"

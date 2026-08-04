@@ -25,7 +25,7 @@ echo "Root: $ROOT"
 echo
 
 # 1) Critical paths must be ignored
-for path in .env logs logs/app.log logs/webhook_payloads.jsonl .bearer_token_once.txt; do
+for path in .env logs logs/app.log logs/webhook_payloads.jsonl .bearer_token_once.txt .verify_token_once.txt; do
   if [[ -e "$path" ]]; then
     if git check-ignore -q "$path" 2>/dev/null; then
       say_ok "ignored: $path"
@@ -43,7 +43,7 @@ TRACKED_BAD="$(git ls-files --error-unmatch .env logs 2>/dev/null || true)"
 while IFS= read -r f; do
   [[ -z "$f" ]] && continue
   case "$f" in
-    .env|.env.*|logs/*|*.log|*.jsonl|*.pem|*.key|.bearer_token_once.txt|**/bearer_token*.txt)
+    .env|.env.*|logs/*|*.log|*.jsonl|*.pem|*.key|.bearer_token_once.txt|**/bearer_token*.txt|.verify_token_once.txt|**/verify_token*.txt)
       say_fail "tracked sensitive path: $f"
       ;;
   esac
@@ -74,9 +74,10 @@ while IFS= read -r f; do
     *.png|*.jpg|*.jpeg|*.gif|*.webp|*.ico|*.woff*|*.zip|*.gz|*.pyc) continue ;;
   esac
 
-  # High-signal secret patterns (not mere words like BEARER_TOKEN=placeholder)
+  # High-signal secret patterns (not mere words like VERIFY_TOKEN=placeholder)
   if grep -nE \
-    -e 'BEARER_TOKEN=\s*[^c][A-Za-z0-9+/=_\-]{20,}' \
+    -e 'VERIFY_TOKEN=\s*[^c][A-Za-z0-9+/=_\-]{20,}' \
+    -e 'VERIFY_TOKEN=\s*[a-f0-9]{32,}' \
     -e 'BEARER_TOKEN=\s*[a-f0-9]{32,}' \
     -e '-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----' \
     -e 'AKIA[0-9A-Z]{16}' \
@@ -99,17 +100,11 @@ done < <(git ls-files; git ls-files --others --exclude-standard)
 
 # 4) .env.example must only contain placeholders
 if [[ -f .env.example ]]; then
-  if grep -nE 'BEARER_TOKEN=\s*(change-me|your-|xxx|placeholder|<.*>)' .env.example >/dev/null \
-     || grep -nE 'BEARER_TOKEN=\s*[A-Za-z0-9+/=_\-]{8,}' .env.example | grep -viE 'change-me|your-|xxx|placeholder|example|random-secret' >/dev/null; then
-    # Allow known safe placeholders only
-    if grep -nE '^BEARER_TOKEN=' .env.example | grep -viE 'change-me|your-|xxx|placeholder|example|random-secret|long-random' >/dev/null; then
-      say_fail ".env.example may contain a real token:"
-      grep -nE '^BEARER_TOKEN=' .env.example || true
-    else
-      say_ok ".env.example uses placeholder token"
-    fi
+  if grep -nE '^VERIFY_TOKEN=' .env.example | grep -viE 'change-me|your-|xxx|placeholder|example|random-secret|long-random' >/dev/null; then
+    say_fail ".env.example may contain a real token:"
+    grep -nE '^VERIFY_TOKEN=' .env.example || true
   else
-    say_ok ".env.example present"
+    say_ok ".env.example uses placeholder VERIFY_TOKEN"
   fi
 else
   say_warn ".env.example missing (recommended for public repos)"
